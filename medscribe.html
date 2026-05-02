@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>MedScribe — Private AI Medical Transcription</title>
+
+<!-- PWA meta -->
+<meta name="theme-color" content="#0C2340">
+<meta name="description" content="Private AI medical transcription — all processing on-device, no data leaves your device.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="MedScribe">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="application-name" content="MedScribe">
+
+<!-- Apple touch icon (SVG cross injected by JS below) -->
+<link rel="apple-touch-icon" id="apple-icon">
+<!-- Manifest injected by JS (lets us embed the icon as data URI inline) -->
+<link rel="manifest" id="pwa-manifest">
+
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,400&family=Lora:ital,wght@0,400;0,500;1,400&family=JetBrains+Mono:wght@400;500&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#EAE4D8;--surface:#FAFAF8;--surface-2:#F0EAE0;
+  --navy:#0C2340;--navy-mid:#1A3A5C;
+  --gold:#A07830;--gold-l:#C49840;
+  --green:#2D6A4F;--red:#C0392B;
+  --text:#1C2B3A;--muted:#6B7C8D;--light:#9AACBD;
+  --border:rgba(12,35,64,0.12);
+  --shadow:0 2px 20px rgba(12,35,64,0.08);
+  --shadow-lg:0 8px 40px rgba(12,35,64,0.15);
+  --r:12px;
+  --display:'Playfair Display',Georgia,serif;
+  --serif:'Lora',Georgia,serif;
+  --mono:'JetBrains Mono','Courier New',monospace;
+  --sans:'Inter',system-ui,sans-serif;
+}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:100vh;line-height:1.6}
+
+/* ===== LOADING SCREEN ===== */
+#loading{
+  position:fixed;inset:0;background:var(--navy);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  z-index:1000;padding:40px;
+  transition:opacity .7s ease,transform .7s ease;
+}
+#loading.out{opacity:0;transform:translateY(-24px);pointer-events:none}
+.logo{
+  width:68px;height:68px;background:var(--gold);border-radius:18px;
+  display:flex;align-items:center;justify-content:center;
+  font-size:32px;margin-bottom:24px;
+  box-shadow:0 0 50px rgba(160,120,48,.45);
+}
+.l-title{font-family:var(--display);font-size:2.6rem;color:#FAFAF8;letter-spacing:-.02em;margin-bottom:6px}
+.l-sub{color:rgba(250,250,248,.45);font-size:.8rem;letter-spacing:.12em;text-transform:uppercase;margin-bottom:40px}
+.privacy-pill{
+  display:flex;align-items:center;gap:8px;
+  background:rgba(45,106,79,.25);border:1px solid rgba(45,106,79,.45);
+  color:#6ECFAB;padding:8px 18px;border-radius:999px;
+  font-size:.78rem;font-weight:500;margin-bottom:40px;
+}
+.model-cards{display:flex;gap:14px;margin-bottom:36px;flex-wrap:wrap;justify-content:center}
+.mc{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:var(--r);padding:16px 20px;width:210px;transition:border-color .3s}
+.mc.done{border-color:rgba(110,207,171,.4)}
+.mc-label{font-size:.68rem;letter-spacing:.1em;text-transform:uppercase;color:rgba(255,255,255,.35);margin-bottom:4px}
+.mc-name{font-family:var(--mono);font-size:.82rem;color:rgba(255,255,255,.8);margin-bottom:3px}
+.mc-size{font-size:.72rem;color:var(--gold-l)}
+.mc-bar{height:3px;background:rgba(255,255,255,.1);border-radius:2px;margin-top:10px;overflow:hidden}
+.mc-fill{height:100%;background:var(--gold);border-radius:2px;transition:width .25s ease,background .3s;width:0}
+.mc.done .mc-fill{background:#6ECFAB;width:100%}
+.load-btn{background:var(--gold);color:var(--navy);border:none;padding:15px 44px;border-radius:var(--r);font-family:var(--sans);font-size:.95rem;font-weight:600;cursor:pointer;transition:all .2s;letter-spacing:.02em}
+.load-btn:hover{background:var(--gold-l);transform:translateY(-1px)}
+.load-btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.l-status{margin-top:18px;font-size:.75rem;color:rgba(255,255,255,.35);font-family:var(--mono);max-width:440px;text-align:center;min-height:18px}
+.gpu-warn{display:none;margin-top:16px;padding:12px 20px;background:rgba(192,57,43,.2);border:1px solid rgba(192,57,43,.4);border-radius:8px;color:#F5BCB8;font-size:.78rem;max-width:400px;text-align:center}
+
+/* ===== APP ===== */
+#app{display:none;min-height:100vh;flex-direction:column}
+#app.on{display:flex}
+
+.app-header{background:var(--navy);color:white;padding:0 28px;height:58px;display:flex;align-items:center;justify-content:space-between;flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--display);font-size:1.15rem}
+.brand-icon{width:30px;height:30px;background:var(--gold);border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:15px}
+.hdr-right{display:flex;gap:10px;align-items:center}
+.privacy-hdr{font-size:.72rem;color:rgba(255,255,255,.35);margin-right:8px}
+.btn-ghost{background:rgba(255,255,255,.1);color:white;border:1px solid rgba(255,255,255,.15);padding:6px 14px;border-radius:7px;font-size:.78rem;cursor:pointer;transition:all .2s;font-family:var(--sans)}
+.btn-ghost:hover{background:rgba(255,255,255,.2)}
+
+.app-body{display:grid;grid-template-columns:1fr 1fr;flex:1;overflow:hidden}
+@media(max-width:860px){.app-body{grid-template-columns:1fr;overflow-y:auto}}
+.panel{display:flex;flex-direction:column;overflow:hidden;height:calc(100vh - 58px)}
+.panel-l{border-right:1px solid var(--border)}
+
+.panel-hdr{padding:18px 22px 14px;border-bottom:1px solid var(--border);background:var(--surface);flex-shrink:0}
+.panel-tag{font-size:.68rem;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;font-weight:600}
+.rec-row{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.rbtn{display:flex;align-items:center;gap:7px;padding:9px 18px;border-radius:9px;border:none;font-family:var(--sans);font-size:.85rem;font-weight:600;cursor:pointer;transition:all .2s}
+.rbtn-start{background:var(--navy);color:white}
+.rbtn-start:hover{background:var(--navy-mid)}
+.rbtn-stop{background:var(--red);color:white;display:none}
+.rbtn-stop:hover{background:#A93226}
+.rbtn-stop.on,.rbtn-start.on{display:flex}
+.rbtn-start.off,.rbtn-stop.off{display:none}
+.rec-ind{display:none;align-items:center;gap:7px;font-size:.78rem;color:var(--red);font-weight:500}
+.rec-ind.on{display:flex}
+.dot-red{width:8px;height:8px;background:var(--red);border-radius:50%;animation:pulse 1s infinite}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.5;transform:scale(.75)}}
+.stt-row{margin-top:8px;font-size:.72rem;color:var(--muted);font-family:var(--mono);display:flex;align-items:center;gap:6px}
+.stt-dot{width:6px;height:6px;border-radius:50%;background:var(--light)}
+.stt-dot.busy{background:var(--gold);animation:pulse 1s infinite}
+
+.err-bar{background:#FFF0EF;border:1px solid #F5BCBA;border-radius:var(--r);padding:10px 14px;font-size:.78rem;color:var(--red);margin:12px 22px 0;display:none}
+.err-bar.on{display:block}
+
+.tx-area{flex:1;overflow-y:auto;padding:22px;background:var(--bg)}
+.tx-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;color:var(--muted)}
+.tx-empty-icon{font-size:44px;margin-bottom:14px;opacity:.3}
+.tx-empty-txt{font-size:.85rem;max-width:220px;line-height:1.6}
+.tx-text{font-family:var(--mono);font-size:.82rem;line-height:1.9;white-space:pre-wrap;color:var(--text);display:none}
+
+.tx-foot{padding:14px 22px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:9px;flex-shrink:0}
+.proc-btn{flex:1;background:var(--navy);color:white;border:none;padding:11px;border-radius:var(--r);font-family:var(--sans);font-size:.85rem;font-weight:600;cursor:pointer;transition:all .2s}
+.proc-btn:hover{background:var(--navy-mid)}
+.proc-btn:disabled{opacity:.38;cursor:not-allowed}
+.clr-btn{background:transparent;color:var(--muted);border:1px solid var(--border);padding:11px 14px;border-radius:var(--r);font-family:var(--sans);font-size:.85rem;cursor:pointer;transition:all .2s}
+.clr-btn:hover{background:var(--surface-2)}
+
+.ltr-area{flex:1;overflow-y:auto;padding:28px;background:var(--surface)}
+.ltr-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;text-align:center;color:var(--muted)}
+.ltr-empty-icon{font-size:44px;margin-bottom:14px;opacity:.3}
+.ltr-empty-txt{font-size:.85rem;max-width:240px;line-height:1.6}
+
+/* GP Letter document */
+.letter-doc{max-width:580px;margin:0 auto;background:white;border-radius:4px;box-shadow:var(--shadow-lg)}
+.letter-lh{background:var(--navy);padding:24px 28px;display:flex;align-items:center;gap:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.lh-icon{width:38px;height:38px;background:var(--gold);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:18px;flex-shrink:0}
+.lh-name{font-family:var(--display);font-size:1rem;color:white}
+.lh-sub{font-size:.72rem;color:rgba(255,255,255,.45);margin-top:2px}
+.letter-body{padding:28px 32px;font-family:var(--serif);font-size:.88rem;line-height:1.9;color:#1C2B3A;white-space:pre-wrap}
+.no-medical{display:none;margin-top:16px;padding:18px 20px;background:#FFF8E7;border-left:4px solid var(--gold);border-radius:var(--r);gap:12px;align-items:flex-start}
+.no-medical.on{display:flex}
+
+.ltr-foot{padding:14px 22px;border-top:1px solid var(--border);background:var(--surface);display:flex;gap:9px;flex-shrink:0;flex-wrap:wrap}
+.save-btn,.print-btn,.copy-btn{display:none;padding:11px 14px;border-radius:var(--r);font-family:var(--sans);font-size:.85rem;font-weight:600;cursor:pointer;transition:all .2s;border:none}
+.save-btn.on,.print-btn.on,.copy-btn.on{display:block}
+.save-btn{flex:1;background:var(--green);color:white}
+.save-btn:hover{background:#235A42}
+.print-btn{flex:1;background:var(--navy);color:white}
+.print-btn:hover{background:var(--navy-mid)}
+.copy-btn{background:transparent;color:var(--muted);border:1px solid var(--border) !important}
+.copy-btn:hover{background:var(--surface-2)}
+
+/* ===== INSTALL BANNER ===== */
+#install-banner{
+  display:none;background:var(--navy);color:white;
+  padding:10px 22px;align-items:center;gap:14px;
+  font-size:.8rem;border-bottom:1px solid rgba(255,255,255,.1);
+}
+#install-banner.on{display:flex}
+#install-banner button{background:var(--gold);color:var(--navy);border:none;padding:6px 16px;border-radius:6px;font-weight:600;font-size:.78rem;cursor:pointer;white-space:nowrap}
+#install-banner .ib-dismiss{background:transparent;color:rgba(255,255,255,.45);border:none;cursor:pointer;font-size:1rem;margin-left:auto}
+
+/* Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(12,35,64,.55);backdrop-filter:blur(4px);z-index:500;display:none;align-items:center;justify-content:center;padding:20px}
+.modal-overlay.on{display:flex}
+.modal{background:white;border-radius:16px;width:100%;max-width:580px;max-height:80vh;overflow:hidden;display:flex;flex-direction:column;box-shadow:var(--shadow-lg)}
+.modal-hdr{padding:18px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between}
+.modal-title{font-family:var(--display);font-size:1.05rem;color:var(--navy)}
+.modal-x{background:none;border:none;font-size:1.1rem;cursor:pointer;color:var(--muted);padding:4px}
+.modal-body{flex:1;overflow-y:auto;padding:14px}
+.saved-item{padding:14px;border:1px solid var(--border);border-radius:var(--r);margin-bottom:9px;cursor:pointer;transition:all .2s}
+.saved-item:hover{background:var(--bg);border-color:var(--navy-mid)}
+.saved-date{font-size:.72rem;color:var(--muted);font-family:var(--mono);margin-bottom:3px}
+.saved-preview{font-family:var(--serif);font-size:.82rem;color:var(--text);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+
+/* Toast */
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%) translateY(80px);background:var(--navy);color:white;padding:11px 24px;border-radius:999px;font-size:.85rem;font-weight:500;box-shadow:var(--shadow-lg);transition:transform .3s ease;z-index:999;white-space:nowrap}
+.toast.on{transform:translateX(-50%) translateY(0)}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--light)}
+
+/* ===== PRINT STYLES ===== */
+@media print {
+  /* Reset page */
+  @page {
+    size: A4 portrait;
+    margin: 18mm 22mm 20mm;
+  }
+
+  /* Hide everything except the letter */
+  #loading,
+  #install-banner,
+  .app-header,
+  .panel-l,
+  .panel-hdr,
+  .ltr-foot,
+  .modal-overlay,
+  .toast { display: none !important; }
+
+  body { background: white !important; }
+
+  #app { display: block !important; min-height: unset; }
+  .app-body { display: block !important; }
+  .panel { display: block !important; height: auto !important; overflow: visible !important; }
+  .ltr-area {
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+    display: block !important;
+    height: auto !important;
+  }
+
+  /* Letter document fills the page */
+  .letter-doc {
+    box-shadow: none !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    page-break-inside: avoid;
+  }
+
+  /* Force background colours to print */
+  .letter-lh {
+    background: #0C2340 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .lh-icon {
+    background: #A07830 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .letter-body {
+    padding: 28px 32px !important;
+    font-size: 10.5pt !important;
+    line-height: 1.8 !important;
+    color: #000 !important;
+  }
+
+  /* No-medical notice */
+  .no-medical { page-break-inside: avoid; }
+
+  /* Watermark strip at bottom of page */
+  .letter-doc::after {
+    content: "Generated by MedScribe — Private AI | Always review before sending";
+    display: block;
+    padding: 10px 32px;
+    font-size: 8pt;
+    color: #999;
+    border-top: 1px solid #eee;
+    font-family: 'Inter', sans-serif;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- ===== LOADING SCREEN ===== -->
+<div id="loading">
+  <div class="logo">⚕</div>
+  <h1 class="l-title">MedScribe</h1>
+  <p class="l-sub">Private AI Medical Transcription</p>
+  <div class="privacy-pill">🔒 All AI processing happens locally — no data leaves your device</div>
+
+  <div class="model-cards">
+    <div class="mc" id="mc-stt">
+      <div class="mc-label">Speech Recognition</div>
+      <div class="mc-name">Whisper Base</div>
+      <div class="mc-size">~290 MB · one-time download</div>
+      <div class="mc-bar"><div class="mc-fill" id="bar-stt"></div></div>
+    </div>
+    <div class="mc" id="mc-llm">
+      <div class="mc-label">Language Model</div>
+      <div class="mc-name">Llama 3.2 · 3B</div>
+      <div class="mc-size">~1.8 GB · one-time download</div>
+      <div class="mc-bar"><div class="mc-fill" id="bar-llm"></div></div>
+    </div>
+  </div>
+
+  <button class="load-btn" id="load-btn" onclick="startLoading()">Download &amp; Initialise AI</button>
+  <div class="l-status" id="l-status">Requires Chrome 113+ or Edge 113+ (WebGPU) · ~2.1 GB first-run · cached after that</div>
+  <div class="gpu-warn" id="gpu-warn">⚠️ WebGPU not available. Please use Chrome 113+, Edge 113+, or Safari 18+.</div>
+</div>
+
+<!-- ===== PWA INSTALL BANNER ===== -->
+<div id="install-banner">
+  <span>📲 Install MedScribe as an app for offline access</span>
+  <button onclick="installPWA()">Install</button>
+  <button class="ib-dismiss" onclick="dismissBanner()">✕</button>
+</div>
+
+<!-- ===== MAIN APP ===== -->
+<div id="app">
+  <header class="app-header">
+    <div class="brand">
+      <div class="brand-icon">⚕</div>
+      MedScribe
+    </div>
+    <div class="hdr-right">
+      <span class="privacy-hdr">🔒 Local AI — zero data egress</span>
+      <button class="btn-ghost" onclick="openModal()">Saved Letters</button>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <!-- LEFT: Recording + Transcript -->
+    <div class="panel panel-l">
+      <div class="panel-hdr">
+        <div class="panel-tag">Consultation Recording</div>
+        <div class="rec-row">
+          <button class="rbtn rbtn-start on" id="btn-start" onclick="startRec()">🎙 Start Recording</button>
+          <button class="rbtn rbtn-stop" id="btn-stop" onclick="stopRec()">⏹ Stop</button>
+          <div class="rec-ind" id="rec-ind"><div class="dot-red"></div> Recording</div>
+        </div>
+        <div class="stt-row">
+          <div class="stt-dot" id="stt-dot"></div>
+          <span id="stt-txt">Ready</span>
+        </div>
+      </div>
+      <div class="err-bar" id="err-bar"></div>
+      <div class="tx-area" id="tx-area">
+        <div class="tx-empty" id="tx-empty">
+          <div class="tx-empty-icon">🎙</div>
+          <div class="tx-empty-txt">Press Start Recording to begin. Speech is transcribed locally via Whisper AI — nothing leaves your device.</div>
+        </div>
+        <div class="tx-text" id="tx-text"></div>
+      </div>
+      <div class="tx-foot">
+        <button class="proc-btn" id="proc-btn" onclick="processTranscript()" disabled>✦ Generate GP Letter</button>
+        <button class="clr-btn" onclick="clearAll()">Clear</button>
+      </div>
+    </div>
+
+    <!-- RIGHT: GP Letter -->
+    <div class="panel">
+      <div class="panel-hdr">
+        <div class="panel-tag">Generated GP Letter</div>
+      </div>
+      <div class="ltr-area" id="ltr-area">
+        <div class="ltr-empty" id="ltr-empty">
+          <div class="ltr-empty-icon">📄</div>
+          <div class="ltr-empty-txt">Record a consultation then click "Generate GP Letter" to create a formatted letter.</div>
+        </div>
+        <div id="letter-wrap" style="display:none">
+          <div class="letter-doc">
+            <div class="letter-lh">
+              <div class="lh-icon">⚕</div>
+              <div>
+                <div class="lh-name">Medical Practice</div>
+                <div class="lh-sub">GP Referral &amp; Consultation Letter</div>
+              </div>
+            </div>
+            <div class="letter-body" id="letter-body"></div>
+          </div>
+        </div>
+        <div class="no-medical" id="no-medical">
+          <span style="font-size:1.4rem;flex-shrink:0">ℹ️</span>
+          <div>
+            <strong>No Medical Content Detected</strong>
+            <div style="font-size:.82rem;color:var(--muted);margin-top:4px">The transcript contained no clinically relevant information. Try recording a medical consultation.</div>
+          </div>
+        </div>
+      </div>
+      <div class="ltr-foot">
+        <button class="print-btn" id="print-btn" onclick="printLetter()">🖨 Print / Save PDF</button>
+        <button class="save-btn" id="save-btn" onclick="saveLetter()">💾 Save</button>
+        <button class="copy-btn" id="copy-btn" onclick="copyLetter()">Copy</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Saved Letters -->
+<div class="modal-overlay" id="modal-overlay" onclick="if(event.target===this)closeModal()">
+  <div class="modal">
+    <div class="modal-hdr">
+      <div class="modal-title">Saved Letters</div>
+      <button class="modal-x" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body" id="modal-body"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<!-- ===== PWA MANIFEST INJECTION ===== -->
+<script>
+(function(){
+  // SVG icon: navy square with gold cross
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="90" fill="#0C2340"/><rect x="206" y="80" width="100" height="352" rx="18" fill="#A07830"/><rect x="80" y="206" width="352" height="100" rx="18" fill="#A07830"/></svg>`;
+  const iconUri = 'data:image/svg+xml,' + encodeURIComponent(svg);
+
+  // Apple touch icon
+  document.getElementById('apple-icon').href = iconUri;
+
+  // Web App Manifest
+  const manifest = {
+    name: 'MedScribe',
+    short_name: 'MedScribe',
+    description: 'Private AI medical transcription — all processing on-device',
+    start_url: './medscribe.html',
+    scope: './',
+    display: 'standalone',
+    orientation: 'any',
+    background_color: '#0C2340',
+    theme_color: '#0C2340',
+    categories: ['medical','health','utilities'],
+    icons: [
+      { src: iconUri, sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
+      { src: iconUri, sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' }
+    ]
+  };
+  const blob = new Blob([JSON.stringify(manifest)], {type:'application/manifest+json'});
+  document.getElementById('pwa-manifest').href = URL.createObjectURL(blob);
+
+  // Service Worker
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js')
+        .catch(() => {}); // Silently fail if sw.js not present (e.g. opened locally)
+    });
+  }
+
+  // PWA Install prompt
+  let deferredPrompt = null;
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredPrompt = e;
+    document.getElementById('install-banner').classList.add('on');
+  });
+  window.addEventListener('appinstalled', () => {
+    document.getElementById('install-banner').classList.remove('on');
+    deferredPrompt = null;
+  });
+  window.installPWA = function() {
+    if (!deferredPrompt) return;
+    deferredPrompt.prompt();
+    deferredPrompt.userChoice.then(() => {
+      deferredPrompt = null;
+      document.getElementById('install-banner').classList.remove('on');
+    });
+  };
+  window.dismissBanner = function() {
+    document.getElementById('install-banner').classList.remove('on');
+  };
+})();
+</script>
+
+<!-- ===== APP LOGIC ===== -->
+<script type="module">
+// ================================================================
+// MEDSCRIBE — 100% Local AI Medical Transcription
+// STT  : Xenova/whisper-base.en via @xenova/transformers (ONNX/WASM)
+// LLM  : Llama-3.2-3B-Instruct via @mlc-ai/web-llm (WebGPU)
+// Store: IndexedDB (offline, no server required)
+// ================================================================
+
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2';
+import { CreateMLCEngine } from 'https://esm.run/@mlc-ai/web-llm';
+
+env.allowRemoteModels = true;
+env.allowLocalModels  = false;
+
+const WHISPER = 'Xenova/whisper-base.en';
+const LLM     = 'Llama-3.2-3B-Instruct-q4f16_1-MLC';
+const CHUNK_MS = 9000;
+
+let whisperPipe = null, llmEngine = null;
+let mediaRecorder = null, stream = null;
+let audioChunks = [], chunkTimer = null;
+let isRecording = false, isProcessingAudio = false;
+let fullTranscript = '', currentLetter = '';
+
+// ---- Helpers ----
+const $  = id => document.getElementById(id);
+const setStatus = t => { $('l-status').textContent = t };
+
+function showToast(msg) {
+  const t=$('toast'); t.textContent=msg; t.classList.add('on');
+  setTimeout(()=>t.classList.remove('on'), 2600);
+}
+function showErr(msg) {
+  const e=$('err-bar'); e.textContent=msg; e.classList.add('on');
+  setTimeout(()=>e.classList.remove('on'),6000);
+}
+function setSttStatus(txt, busy) {
+  $('stt-txt').textContent=txt;
+  $('stt-dot').className='stt-dot'+(busy?' busy':'');
+}
+
+// ---- WebGPU check ----
+async function checkGPU() {
+  if (!navigator.gpu) { $('gpu-warn').style.display='block'; $('load-btn').disabled=true; return false; }
+  return true;
+}
+
+// ---- Model Init ----
+window.startLoading = async function() {
+  if (!await checkGPU()) return;
+  const btn=$('load-btn');
+  btn.disabled=true; btn.textContent='Initialising…';
+  try {
+    setStatus('Downloading Whisper speech recognition (290 MB)…');
+    whisperPipe = await pipeline('automatic-speech-recognition', WHISPER, {
+      progress_callback: d => {
+        if (d.status==='progress' && d.progress!=null) {
+          $('bar-stt').style.width=d.progress+'%';
+          setStatus(`Whisper: ${Math.round(d.progress)}% — ${d.file||''}`);
+        }
+      }
+    });
+    $('bar-stt').style.width='100%'; $('mc-stt').classList.add('done');
+
+    setStatus('Downloading Llama 3.2 language model (1.8 GB)…');
+    llmEngine = await CreateMLCEngine(LLM, {
+      initProgressCallback: r => {
+        const p=Math.round((r.progress||0)*100);
+        $('bar-llm').style.width=p+'%';
+        setStatus(r.text||`LLM: ${p}%`);
+      }
+    });
+    $('bar-llm').style.width='100%'; $('mc-llm').classList.add('done');
+
+    setStatus('✓ Models loaded — starting app…');
+    await new Promise(r=>setTimeout(r,700));
+    $('loading').classList.add('out');
+    setTimeout(()=>{ $('loading').style.display='none'; $('app').classList.add('on'); },700);
+
+  } catch(err) {
+    console.error(err);
+    btn.disabled=false; btn.textContent='Retry';
+    setStatus('Error: '+(err.message||'Failed to load. Check console.'));
+  }
+};
+
+// ---- Recording ----
+window.startRec = async function() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio:{ echoCancellation:true, noiseSuppression:true, channelCount:1 }
+    });
+    const mimeType=['audio/webm;codecs=opus','audio/webm','audio/ogg','audio/mp4']
+      .find(t=>MediaRecorder.isTypeSupported(t))||'';
+    mediaRecorder = new MediaRecorder(stream, mimeType?{mimeType}:{});
+    audioChunks=[]; isRecording=true;
+    mediaRecorder.ondataavailable=e=>{ if(e.data?.size>0) audioChunks.push(e.data); };
+    mediaRecorder.start(1000);
+    chunkTimer=setInterval(flushAndTranscribe, CHUNK_MS);
+    $('btn-start').className='rbtn rbtn-start off';
+    $('btn-stop').className='rbtn rbtn-stop on';
+    $('rec-ind').classList.add('on');
+    setSttStatus('Listening…',false);
+    $('tx-empty').style.display='none';
+    $('tx-text').style.display='block';
+    if(!fullTranscript) $('tx-text').textContent='';
+  } catch(err) {
+    showErr('Microphone access denied. Allow mic permissions and try again.');
+  }
+};
+
+window.stopRec = async function() {
+  if(!mediaRecorder) return;
+  clearInterval(chunkTimer);
+  mediaRecorder.stop();
+  stream?.getTracks().forEach(t=>t.stop());
+  isRecording=false;
+  await flushAndTranscribe();
+  $('btn-stop').className='rbtn rbtn-stop off';
+  $('btn-start').className='rbtn rbtn-start on';
+  $('rec-ind').classList.remove('on');
+  setSttStatus('Recording stopped',false);
+  if(fullTranscript.trim()) $('proc-btn').disabled=false;
+};
+
+// ---- Audio → Whisper ----
+async function decodeToFloat32(arrayBuffer) {
+  const ctx=new AudioContext();
+  const buf=await ctx.decodeAudioData(arrayBuffer.slice(0));
+  await ctx.close();
+  const targetLen=Math.ceil(buf.duration*16000);
+  const offCtx=new OfflineAudioContext(1,targetLen,16000);
+  const src=offCtx.createBufferSource();
+  src.buffer=buf; src.connect(offCtx.destination); src.start(0);
+  const resampled=await offCtx.startRendering();
+  return resampled.getChannelData(0);
+}
+
+async function flushAndTranscribe() {
+  if(audioChunks.length===0||isProcessingAudio) return;
+  const chunks=audioChunks.splice(0);
+  isProcessingAudio=true;
+  setSttStatus('Transcribing…',true);
+  try {
+    const mimeType=mediaRecorder?.mimeType||'audio/webm';
+    const blob=new Blob(chunks,{type:mimeType});
+    const ab=await blob.arrayBuffer();
+    let audioData;
+    try { audioData=await decodeToFloat32(ab); }
+    catch { isProcessingAudio=false; setSttStatus(isRecording?'Listening…':'Ready',false); return; }
+    const rms=Math.sqrt(audioData.reduce((a,b)=>a+b*b,0)/audioData.length);
+    if(rms<0.008){ isProcessingAudio=false; setSttStatus(isRecording?'Listening…':'Ready',false); return; }
+    const out=await whisperPipe(audioData,{
+      sampling_rate:16000, chunk_length_s:30, stride_length_s:5,
+      language:'english', task:'transcribe',
+    });
+    const text=(out.text||'').trim();
+    if(text.length>1){
+      fullTranscript+=(fullTranscript?' ':'')+text;
+      $('tx-text').textContent=fullTranscript;
+      const ta=$('tx-area'); ta.scrollTop=ta.scrollHeight;
+      $('proc-btn').disabled=!llmEngine;
+    }
+  } catch(err){ console.error('Whisper error:',err); }
+  finally{ isProcessingAudio=false; setSttStatus(isRecording?'Listening…':'Ready',false); }
+}
+
+// ---- LLM: Generate GP Letter ----
+window.processTranscript = async function() {
+  if(!llmEngine||!fullTranscript.trim()) return;
+  const btn=$('proc-btn');
+  btn.disabled=true; btn.textContent='⏳ Generating letter…';
+  $('ltr-empty').style.display='none';
+  $('no-medical').classList.remove('on');
+  $('letter-wrap').style.display='block';
+  const body=$('letter-body');
+  body.textContent=''; currentLetter='';
+  const today=new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'});
+
+  const SYSTEM=`You are an Australian clinical documentation assistant. Given a raw consultation transcript:
+1. Extract ONLY medically relevant content: symptoms, onset, duration, severity, pain scores, medications, allergies, past medical/surgical/family/social history, vital signs or measurements mentioned.
+2. Completely ignore non-medical content: greetings, scheduling, payment, idle conversation.
+3. If there is absolutely no medical content, output ONLY the exact string: NO_MEDICAL_CONTENT
+
+Otherwise generate a professional GP letter in this exact format — fill in what is known, write "Not mentioned" where absent:
+
+${today}
+
+Dear Doctor,
+
+Re: Patient Consultation Summary
+
+I am writing to summarise a recent consultation with the above patient.
+
+PRESENTING COMPLAINT
+[Primary symptoms with onset, duration, severity, and character]
+
+RELEVANT HISTORY
+[Past medical, surgical, family and social history as mentioned]
+
+CURRENT MEDICATIONS & ALLERGIES
+[Medications and allergies, or "Nil mentioned"]
+
+CLINICAL FINDINGS
+[Examination findings, vital signs, or measurements; or "Not recorded"]
+
+ASSESSMENT & MANAGEMENT PLAN
+[Clinical impression and recommended actions for the GP]
+
+Please do not hesitate to contact me should you require further information.
+
+Yours sincerely,
+
+Attending Practitioner`;
+
+  try {
+    const strm=await llmEngine.chat.completions.create({
+      messages:[
+        {role:'system',content:SYSTEM},
+        {role:'user',content:`Process this consultation transcript:\n\n"${fullTranscript}"`}
+      ],
+      stream:true, temperature:0.2, max_tokens:1024,
+    });
+    for await (const chunk of strm) {
+      const delta=chunk.choices[0]?.delta?.content||'';
+      currentLetter+=delta;
+      if(currentLetter.trim()==='NO_MEDICAL_CONTENT'){
+        $('letter-wrap').style.display='none';
+        $('no-medical').classList.add('on');
+        break;
+      }
+      body.textContent=currentLetter;
+      const la=$('ltr-area'); la.scrollTop=la.scrollHeight;
+    }
+    if(currentLetter.trim()&&currentLetter.trim()!=='NO_MEDICAL_CONTENT'){
+      $('print-btn').classList.add('on');
+      $('save-btn').classList.add('on');
+      $('copy-btn').classList.add('on');
+    }
+  } catch(err){
+    body.textContent='Error: '+(err.message||'LLM failed. Please try again.');
+  } finally{
+    btn.disabled=false; btn.textContent='✦ Regenerate Letter';
+  }
+};
+
+// ---- Print to PDF ----
+window.printLetter = function() {
+  if(!currentLetter) return;
+  const prev=document.title;
+  document.title=`GP Letter — ${new Date().toLocaleDateString('en-AU')}`;
+  window.print();
+  document.title=prev;
+};
+
+// ---- Clear ----
+window.clearAll = function() {
+  fullTranscript=''; currentLetter='';
+  $('tx-text').textContent=''; $('tx-text').style.display='none';
+  $('tx-empty').style.display='flex';
+  $('proc-btn').disabled=true; $('proc-btn').textContent='✦ Generate GP Letter';
+  $('ltr-empty').style.display='flex';
+  $('letter-wrap').style.display='none';
+  $('no-medical').classList.remove('on');
+  ['print-btn','save-btn','copy-btn'].forEach(id=>$(id).classList.remove('on'));
+};
+
+// ---- Save / Copy ----
+window.saveLetter = async function() {
+  if(!currentLetter) return;
+  try {
+    const db=await openDB();
+    await idbAdd(db,'letters',{
+      id:Date.now(), date:new Date().toISOString(),
+      transcript:fullTranscript, letter:currentLetter
+    });
+    showToast('Letter saved');
+  } catch { showToast('Save failed'); }
+};
+
+window.copyLetter = function() {
+  if(!currentLetter) return;
+  navigator.clipboard.writeText(currentLetter).then(()=>showToast('Copied to clipboard'));
+};
+
+// ---- Saved Letters Modal ----
+window.openModal = async function() {
+  $('modal-overlay').classList.add('on');
+  const body=$('modal-body');
+  body.innerHTML='<div style="text-align:center;color:var(--muted);padding:40px;font-size:.85rem">Loading…</div>';
+  try {
+    const db=await openDB();
+    const all=await idbGetAll(db,'letters');
+    if(!all.length){ body.innerHTML='<div style="text-align:center;color:var(--muted);padding:40px;font-size:.85rem">No saved letters yet.</div>'; return; }
+    body.innerHTML='';
+    all.sort((a,b)=>b.id-a.id).forEach(r=>{
+      const d=new Date(r.date).toLocaleString('en-AU');
+      const el=document.createElement('div');
+      el.className='saved-item';
+      el.innerHTML=`<div class="saved-date">📄 ${d}</div><div class="saved-preview">${r.letter.substring(0,160)}…</div>`;
+      el.onclick=()=>loadSaved(r);
+      body.appendChild(el);
+    });
+  } catch { body.innerHTML='<div style="text-align:center;color:var(--red);padding:40px">Failed to load</div>'; }
+};
+window.closeModal = ()=>$('modal-overlay').classList.remove('on');
+
+function loadSaved(r) {
+  closeModal();
+  fullTranscript=r.transcript; currentLetter=r.letter;
+  $('tx-text').textContent=fullTranscript; $('tx-text').style.display='block';
+  $('tx-empty').style.display='none';
+  $('ltr-empty').style.display='none';
+  $('letter-wrap').style.display='block';
+  $('letter-body').textContent=currentLetter;
+  ['print-btn','save-btn','copy-btn'].forEach(id=>$(id).classList.add('on'));
+  $('proc-btn').disabled=false;
+}
+
+// ---- IndexedDB ----
+function openDB() {
+  return new Promise((res,rej)=>{
+    const q=indexedDB.open('MedScribe',1);
+    q.onupgradeneeded=e=>e.target.result.createObjectStore('letters',{keyPath:'id'});
+    q.onsuccess=e=>res(e.target.result);
+    q.onerror=rej;
+  });
+}
+function idbAdd(db,store,data) {
+  return new Promise((res,rej)=>{
+    const tx=db.transaction(store,'readwrite');
+    tx.objectStore(store).add(data);
+    tx.oncomplete=res; tx.onerror=rej;
+  });
+}
+function idbGetAll(db,store) {
+  return new Promise((res,rej)=>{
+    const q=db.transaction(store,'readonly').objectStore(store).getAll();
+    q.onsuccess=()=>res(q.result); q.onerror=rej;
+  });
+}
+
+// Boot
+checkGPU();
+</script>
+</body>
+</html>
